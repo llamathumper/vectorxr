@@ -282,8 +282,61 @@ export function normalizeScreenshotSettings(value: unknown): ScreenshotSettings 
   }
 }
 
+// Voice names (On-Screen Display page): who is speaking on SRS, in the headset
+// (layer/include/depthxr/srs_voice.h). `sample` shows made-up names to place
+// the list by; `srsPort` is SRS's LocalStatusApiPort.
+export interface VoiceHudSettings {
+  enabled: boolean
+  horizontalDegrees: number
+  verticalDegrees: number
+  sizeDegrees: number
+  distanceMeters: number
+  opacity: number
+  holdSeconds: number
+  showSelf: boolean
+  sample: boolean
+  srsPort: number
+}
+
+export const voiceHudLimits = {
+  horizontalDegrees: { min: -50, max: 50, step: 1 },
+  verticalDegrees: { min: -40, max: 40, step: 1 },
+  sizeDegrees: { min: 6, max: 50, step: 1 },
+  distanceMeters: { min: 0.5, max: 4, step: 0.1 },
+  opacity: { min: 0, max: 100, step: 1 },
+  holdSeconds: { min: 0, max: 5, step: 0.1 },
+  srsPort: { min: 1, max: 65535, step: 1 },
+} as const
+export type VoiceHudNumber = keyof typeof voiceHudLimits
+export const voiceHudIntegers: readonly VoiceHudNumber[] = ['opacity', 'srsPort']
+
+export function defaultVoiceHudSettings(): VoiceHudSettings {
+  return {
+    enabled: false, horizontalDegrees: -20, verticalDegrees: 14, sizeDegrees: 20, distanceMeters: 1.5,
+    opacity: 75, holdSeconds: 0.7, showSelf: false, sample: false, srsPort: 4350,
+  }
+}
+
+// Optional: configs written before voice names have no voiceHud block.
+export function normalizeVoiceHudSettings(value: unknown): VoiceHudSettings {
+  const input = isRecord(value) ? value : {}
+  const settings = defaultVoiceHudSettings()
+  for (const key of ['enabled', 'showSelf', 'sample'] as const) {
+    if (typeof input[key] === 'boolean') settings[key] = input[key]
+  }
+  for (const key of Object.keys(voiceHudLimits) as VoiceHudNumber[]) {
+    const number = input[key]
+    if (typeof number !== 'number' || !Number.isFinite(number)) continue
+    const { min, max } = voiceHudLimits[key]
+    const limited = Math.min(max, Math.max(min, number))
+    settings[key] = voiceHudIntegers.includes(key) ? Math.round(limited) : limited
+  }
+  return settings
+}
+
 export interface CoreConfig {
   osd: OsdSettings
+  voiceHud: VoiceHudSettings
   screenshot: ScreenshotSettings
   enabled: boolean
   logLevel: LogLevel
@@ -1311,6 +1364,7 @@ export function defaultCoreConfig(): CoreConfig {
     trackSeenApps: true,
     sound: { volume: 100 },
     osd: defaultOsdSettings(),
+    voiceHud: defaultVoiceHudSettings(),
     screenshot: defaultScreenshotSettings(),
   }
 }
@@ -2455,6 +2509,7 @@ function normalizeVectorXRConfig(value: unknown): VectorXRConfig {
       trackSeenApps: normalizeBoolean(core.trackSeenApps, fallback.core.trackSeenApps),
       sound: { volume: normalizeVolume(isRecord(core.sound) ? core.sound.volume : undefined) },
       osd: normalizeOsdSettings(core.osd),
+      voiceHud: normalizeVoiceHudSettings(core.voiceHud),
       screenshot: normalizeScreenshotSettings(core.screenshot),
     },
     applications,

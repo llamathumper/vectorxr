@@ -33,6 +33,16 @@ function validateCoreConfig(core: CoreConfig): string[] {
   if (!['all', 'fps', 'frameTime', 'none'].includes(core.osd.compactMetrics)) errors.push(t('validation.osd.compactMetrics'))
   if (core.osd.bodyOrder.length !== osdBodyRowNames.length || new Set(core.osd.bodyOrder).size !== osdBodyRowNames.length || core.osd.bodyOrder.some(row => !osdBodyRowNames.includes(row))) errors.push(t('validation.osd.bodyOrder'))
 
+  for (const [name, low, high] of [
+    ['horizontalDegrees', -50, 50], ['verticalDegrees', -40, 40], ['sizeDegrees', 6, 50], ['distanceMeters', .5, 4],
+    ['opacity', 0, 100], ['holdSeconds', 0, 5], ['srsPort', 1, 65535],
+  ] as const) {
+    const value = core.voiceHud[name], integer = name === 'opacity' || name === 'srsPort'
+    if (!Number.isFinite(value) || value < low || value > high || (integer && !Number.isInteger(value))) {
+      errors.push(t(integer ? 'validation.field.integerBetween' : 'validation.field.between', { field: `core.voiceHud.${name}`, min: low, max: high })) // i18n-ignore: a config key
+    }
+  }
+
   if (!Number.isInteger(core.logRetentionFiles) || core.logRetentionFiles < 1 || core.logRetentionFiles > 50) {
     errors.push(t('validation.field.integerBetween', { field: 'core.logRetentionFiles', min: 1, max: 50 }))
   }

@@ -236,5 +236,16 @@
       "confidenceView": "CONFIDENCE VIEW",
       "tintView": "TINT VIEW"
     }
+  },
+  "voice": {
+    "heading": "Voice names",
+    "intro": "Shows who is speaking on SRS (IL-2 SimpleRadio), with the channel, in the headset. Works with the On-Screen Display on or off.",
+    "toggleOn": "Voice names On",
+    "toggleOff": "Voice names Off",
+    "hold": "Keep a name for",
+    "showSelf": "Show me when I transmit",
+    "sample": "Sample names, to place the list",
+    "sampleNotice": "Sample names are on: they hide the real ones. Turn them off and save once the list is in place.",
+    "requirement": "Needs SRS Community Edition 1.0.6.0-beta.2 or newer, running on this PC. Changes apply after Save, also in a running game."
   }
 }

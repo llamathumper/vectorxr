@@ -236,5 +236,16 @@
       "confidenceView": "WIDOK PEWNOŚCI",
       "tintView": "WIDOK ZABARWIENIA"
     }
+  },
+  "voice": {
+    "heading": "Nazwy mówiących",
+    "intro": "Pokazuje w goglach, kto mówi przez SRS (IL-2 SimpleRadio), wraz z kanałem. Działa niezależnie od tego, czy OSD jest włączone.",
+    "toggleOn": "Nazwy włączone",
+    "toggleOff": "Nazwy wyłączone",
+    "hold": "Pokazuj nazwę jeszcze przez",
+    "showSelf": "Pokazuj mnie, gdy nadaję",
+    "sample": "Przykładowe nazwy, aby ustawić listę",
+    "sampleNotice": "Przykładowe nazwy są włączone i zasłaniają prawdziwe. Wyłącz je i zapisz, gdy lista będzie na swoim miejscu.",
+    "requirement": "Wymaga SRS Community Edition 1.0.6.0-beta.2 lub nowszego na tym komputerze. Zmiany działają po zapisaniu, także w uruchomionej grze."
   }
 }

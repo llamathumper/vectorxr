@@ -720,7 +720,27 @@
         },
         "screenshot": {
           "$ref": "#/$defs/screenshotSettings"
+        },
+        "voiceHud": {
+          "$ref": "#/$defs/voiceHudSettings"
         }
+      }
+    },
+    "voiceHudSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The names of who is speaking on SRS, in the headset. Optional: off without it.",
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "horizontalDegrees": { "type": "number", "minimum": -50, "maximum": 50, "default": -20, "description": "Degrees right of the middle of the view." },
+        "verticalDegrees": { "type": "number", "minimum": -40, "maximum": 40, "default": 14, "description": "Degrees above the middle of the view." },
+        "sizeDegrees": { "type": "number", "minimum": 6, "maximum": 50, "default": 20, "description": "Width of the whole list, as an angle." },
+        "distanceMeters": { "type": "number", "minimum": 0.5, "maximum": 4, "default": 1.5, "description": "Distance from the eyes." },
+        "opacity": { "type": "integer", "minimum": 0, "maximum": 100, "default": 75, "description": "Opacity of the background, in percent." },
+        "holdSeconds": { "type": "number", "minimum": 0, "maximum": 5, "default": 0.7, "description": "How long a name stays after the last word." },
+        "showSelf": { "type": "boolean", "default": false, "description": "Also show yourself while you transmit." },
+        "sample": { "type": "boolean", "default": false, "description": "Show made-up names, to place the list by." },
+        "srsPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 4350, "description": "LocalStatusApiPort in SRS's global.cfg." }
       }
     },
     "screenshotSettings": {

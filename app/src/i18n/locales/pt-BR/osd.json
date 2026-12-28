@@ -236,5 +236,16 @@
       "confidenceView": "VISTA DE CONFIANÇA",
       "tintView": "VISTA DE TINTA"
     }
+  },
+  "voice": {
+    "heading": "Nomes de voz",
+    "intro": "Mostra no headset quem está falando no SRS (IL-2 SimpleRadio), com o canal. Funciona com o OSD ligado ou desligado.",
+    "toggleOn": "Nomes de voz ligados",
+    "toggleOff": "Nomes de voz desligados",
+    "hold": "Manter um nome por",
+    "showSelf": "Mostrar a mim quando transmito",
+    "sample": "Nomes de exemplo, para posicionar a lista",
+    "sampleNotice": "Os nomes de exemplo estão ligados e escondem os reais. Desligue-os e salve quando a lista estiver no lugar.",
+    "requirement": "Requer o SRS Community Edition 1.0.6.0-beta.2 ou mais recente neste PC. As alterações valem após salvar, também com o jogo em execução."
   }
 }

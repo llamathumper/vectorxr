@@ -1,6 +1,8 @@
 // The voice HUD against a stand-in OpenXR runtime: which quad it hands over,
 // when it copies, and when it stays out of the way. With "d3d11" or "d3d12"
 // the copies run on a real device (WARP if there is no GPU) and are read back.
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <d3d11.h>
 #include <d3d12.h>
@@ -13,7 +15,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <atomic>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "depthxr/voice_hud.h"
@@ -274,9 +279,9 @@ void Run(const std::string& api, std::int64_t format) {
 
     Check(!hud.Layer(frame, false, 0), "not in a frame that is not rendered");
     Check(!hud.Layer(frame, true, 15), "the runtime's layer limit");
-    hud.SetEnabled(false);
+    hud.SetSettings(false, {});
     Check(!hud.Layer(frame, true, 0), "the master switch");
-    hud.SetEnabled(true);
+    hud.SetSettings(true, {});
     shared->app_beat = GetTickCount64() > 3500 ? GetTickCount64() - 3500 : 0;
     if (GetTickCount64() > 3500) Check(!hud.Layer(frame, true, 0), "VoiceHUD closed");
     Check(show(), "VoiceHUD back");
@@ -298,8 +303,169 @@ void Run(const std::string& api, std::int64_t format) {
 }
 } // namespace
 
+namespace {
+void TestStatus() {
+    const auto status = ParseSrsStatus(R"({"version":1,"new":[1,-2.5e3,{"a":[]}],"connected":true,
+        "self":{"name":"Me \"q\"","transmitting":{"radio":1,"channel":3,"modulation":"AM"}},
+        "receiving":[{"radio":2,"channel":2,"modulation":"AM","sentBy":"\u017b\u00f3\u0142w \ud83d\ude00"},
+                     {"radio":0,"channel":0,"modulation":"INTERCOM","sentBy":"Otto"},
+                     {"radio":1,"channel":1,"modulation":"AM","sentBy":null},
+                     {"radio":2,"channel":2,"modulation":"AM","sentBy":"\u017b\u00f3\u0142w \ud83d\ude00"}],
+        "clients":[{"name":"x","roster":null,"radios":[]}]})");
+    Check(status && status->connected && status->speakers.size() == 4, "the status");
+    Check(status->speakers[0] == SrsSpeaker{"\xc5\xbb\xc3\xb3\xc5\x82w \xf0\x9f\x98\x80", "Ch 2", false}, "a name in UTF-8");
+    Check(status->speakers[1] == SrsSpeaker{"Otto", "Intercom", false} && status->speakers[2] == SrsSpeaker{"", "Ch 1", false} &&
+          status->speakers[3] == SrsSpeaker{"Me \"q\"", "Ch 3", true}, "intercom, a hidden name and oneself");
+    for (const char* bad : {"", "[]", "{}", "<html>", "{\"connected\":true}", "{\"connected\":true,\"receiving\":[}", "{\"connected\":true,\"receiving\":[]} x"}) {
+        Check(!ParseSrsStatus(bad), "not a status");
+    }
+    Check(!ParseSrsStatus(std::string(100000, '[')), "nesting has a limit");
+}
+void TestRows() {
+    VoiceRows rows;
+    const SrsSpeaker a{"A", "Ch 1", false}, b{"B", "Ch 2", false}, me{"Me", "Ch 1", true};
+    Check(rows.Update({b, me}, 1000, 700, false) == std::vector<VoiceRow>{{"B", "Ch 2", true}}, "oneself is left out");
+    Check(rows.Update({a, b}, 1150, 700, false) == std::vector<VoiceRow>{{"B", "Ch 2", true}, {"A", "Ch 1", true}}, "in the order they started");
+    Check(rows.Update({a}, 1300, 700, false) == std::vector<VoiceRow>{{"B", "Ch 2", false}, {"A", "Ch 1", true}}, "held, faded");
+    Check(rows.Update({a}, 1900, 700, false) == std::vector<VoiceRow>{{"A", "Ch 1", true}}, "gone after the hold time");
+    Check(rows.Update({me}, 5000, 0, true) == std::vector<VoiceRow>{{"Me", "Ch 1", true}}, "oneself, when asked for");
+    Check(rows.Update({}, 5150, 0, true).empty(), "no hold time");
+}
+void TestRaster(const char* file) {
+    std::vector<VoiceRow> rows{{"Falcon", "Ch 2", true}, {"\xc5\xbb\xc3\xb3\xc5\x82w", "Intercom", false}, {std::string(200, 'W'), "Ch 1", true}};
+    auto pixels = RasterizeVoiceRows(rows, 75);
+    Check(pixels.size() == static_cast<std::size_t>(kW) * kH * 4, "the picture's size");
+    const auto ink = [&](int row) {
+        int count = 0;
+        for (int y = row * 88; y < row * 88 + 88; ++y) for (int x = 92; x < kW; ++x) count += pixels[(static_cast<std::size_t>(y) * kW + x) * 4 + 1] > 90;
+        return count;
+    };
+    Check(ink(0) > 300 && ink(1) > 100 && ink(2) > ink(0) && ink(3) == 0, "a name in each row, and nothing below");
+    for (int y = 0; y < kH; ++y) Check(pixels[(static_cast<std::size_t>(y) * kW + kW - 1) * 4 + 3] == 0, "inside the picture");
+    if (file) {
+        FILE* out = std::fopen(file, "wb");
+        std::fwrite(pixels.data(), 1, pixels.size(), out);
+        std::fclose(out);
+    }
+    rows.assign(12, {"Pilot", "Ch 1", true});
+    pixels = RasterizeVoiceRows(rows, 75);
+    Check(ink(6) > 300 && ink(7) > 30 && ink(7) < ink(6), "the last row counts the rest");
+    Check(RasterizeVoiceRows({}, 75) == std::vector<std::uint8_t>(pixels.size(), 0), "nothing for nobody");
+}
+
+// SRS's side: answers each request with the text it is given.
+struct Srs {
+    SOCKET listener{socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)};
+    int port{};
+    std::mutex mutex;
+    std::string body;
+    std::atomic<bool> stop{false};
+    std::thread thread;
+    Srs() {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        int size = sizeof address;
+        Check(bind(listener, reinterpret_cast<sockaddr*>(&address), size) == 0 && listen(listener, 8) == 0 &&
+              getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size) == 0, "a port");
+        port = ntohs(address.sin_port);
+        thread = std::thread([this] {
+            for (SOCKET client; (client = accept(listener, nullptr, nullptr)) != INVALID_SOCKET && !stop; closesocket(client)) {
+                char request[1024]{};
+                recv(client, request, sizeof request - 1, 0);
+                Check(!std::strncmp(request, "GET /status HTTP/1.1\r\nHost: 127.0.0.1\r\n", 39), "the request");
+                std::scoped_lock lock(mutex);
+                const std::string reply = "HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+                // In two pieces, as TCP may.
+                send(client, reply.data(), 20, 0);
+                Sleep(5);
+                send(client, reply.data() + 20, static_cast<int>(reply.size()) - 20, 0);
+                shutdown(client, SD_SEND);
+                while (recv(client, request, sizeof request, 0) > 0) {}
+            }
+        });
+    }
+    void Say(const std::string& receiving) {
+        std::scoped_lock lock(mutex);
+        body = R"({"connected":true,"self":{"transmitting":null},"receiving":[)" + receiving + "]}";
+    }
+    ~Srs() {
+        stop = true;
+        closesocket(listener);
+        thread.join();
+    }
+};
+
+// SRS to the headset, without the VoiceHUD app.
+void TestSrsNames() {
+    runtime = {};
+    Srs srs;
+    srs.Say("");
+    const OsdDispatch dispatch{Formats, Create, Images, Acquire, Wait, Release, Destroy, CreateSpace, DestroySpace, Locate};
+    VoiceHudRenderer hud(L"Local\\VoiceHudTest.none");
+    VoiceHudSettings settings;
+    settings.srs_port = srs.port;
+    settings.horizontal_degrees = -30;
+    settings.vertical_degrees = 20;
+    settings.distance_meters = 2;
+    hud.SetSettings(true, settings); // before the session, as at startup
+    hud.Initialize(reinterpret_cast<XrSession>(5), std::make_unique<FakeGraphics>(), {}, 16, dispatch, nullptr, "test.exe");
+    XrFrameEndInfo frame{XR_TYPE_FRAME_END_INFO};
+    frame.layerCount = 1;
+    const auto within = [&](int ms, bool shown) {
+        const auto end = GetTickCount64() + static_cast<unsigned>(ms);
+        do {
+            if ((hud.Layer(frame, true, 0) != nullptr) == shown) return true;
+            Sleep(5);
+        } while (GetTickCount64() < end);
+        return false;
+    };
+    srs.Say(R"({"radio":1,"channel":2,"modulation":"AM","sentBy":"Broadway"})");
+    Sleep(500);
+    Check(!hud.Layer(frame, true, 0) && runtime.objects == 0, "off until switched on");
+    settings.enabled = true;
+    hud.SetSettings(true, settings);
+    Check(within(3000, true), "Broadway speaks");
+    const auto* quad = reinterpret_cast<const XrCompositionLayerQuad*>(hud.Layer(frame, true, 0));
+    Check(quad->space == Space(XR_REFERENCE_SPACE_TYPE_VIEW), "follows the head");
+    // Up and left, two metres off, and facing the eyes.
+    const auto& p = quad->pose.position;
+    const auto& q = quad->pose.orientation;
+    const float normal[3] = {2 * (q.x * q.z + q.w * q.y), 2 * (q.y * q.z - q.w * q.x), 1 - 2 * (q.x * q.x + q.y * q.y)};
+    Check(std::abs(p.x + 0.9397f) < 1e-3f && std::abs(p.y - 0.6840f) < 1e-3f && std::abs(p.z + 1.6276f) < 1e-3f, "where it was put");
+    Check(std::abs(normal[0] + p.x / 2) < 1e-3f && std::abs(normal[1] + p.y / 2) < 1e-3f && std::abs(normal[2] + p.z / 2) < 1e-3f, "facing the eyes");
+    const auto want = RasterizeVoiceRows({{"Broadway", "Ch 2", true}}, settings.opacity);
+    Check(FakeGraphics::pixels.size() * 4 == want.size() && !std::memcmp(FakeGraphics::pixels.data(), want.data(), want.size()), "the name");
+    const int copies = runtime.releases;
+    Sleep(500);
+    for (int i = 0; i < 100; ++i) hud.Layer(frame, true, 0);
+    Check(runtime.releases == copies, "no copies while the same people speak");
+    srs.Say("");
+    Check(within(3000, false), "gone when nobody speaks");
+    settings.sample = true;
+    hud.SetSettings(true, settings);
+    Check(within(3000, true), "sample names");
+    hud.SetSettings(false, settings);
+    Check(!hud.Layer(frame, true, 0), "the master switch");
+    hud.SetSettings(true, settings);
+    Check(within(3000, true), "and back");
+    const auto stopping = GetTickCount64();
+    hud.Shutdown();
+    Check(GetTickCount64() - stopping < 500 && runtime.objects == 0, "stops at once and gives everything back");
+    std::cout << "SRS names passed\n";
+}
+} // namespace
+
 int main(int argc, char** argv) {
-    const std::string api = argc > 1 ? argv[1] : "";
+    WSADATA data{};
+    Check(WSAStartup(MAKEWORD(2, 2), &data) == 0, "Winsock");
+    const std::string api = argc > 1 && std::string(argv[1]) != "draw" ? argv[1] : "";
+    if (api.empty()) {
+        TestStatus();
+        TestRows();
+        TestRaster(argc > 2 ? argv[2] : nullptr);
+        TestSrsNames();
+    }
     Run(api, kRgba);
     Run(api, kBgra);
     return 0;

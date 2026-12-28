@@ -151,11 +151,11 @@ if(WIN32 AND DEPTHXR_BUILD_LAYER)
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(vulkan_headers)
     add_library(depthxr_osd STATIC src/osd_renderer.cpp src/osd_graphics.cpp src/osd_vulkan.cpp
-        src/crop_fill_renderer.cpp src/voice_hud.cpp)
+        src/crop_fill_renderer.cpp src/voice_hud.cpp src/srs_voice.cpp)
     target_include_directories(depthxr_osd PUBLIC include)
     target_compile_features(depthxr_osd PUBLIC cxx_std_20)
     target_compile_definitions(depthxr_osd PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX XR_USE_GRAPHICS_API_D3D11 XR_USE_GRAPHICS_API_D3D12 XR_USE_GRAPHICS_API_VULKAN)
-    target_link_libraries(depthxr_osd PUBLIC depthxr_core OpenXR::openxr_loader Vulkan::Headers d3d11 d3d12 d3dcompiler gdi32)
+    target_link_libraries(depthxr_osd PUBLIC depthxr_core OpenXR::openxr_loader Vulkan::Headers d3d11 d3d12 d3dcompiler gdi32 ws2_32)
 
     # The images a game submits: formats, readback and screenshots
     # (submitted_image.h, screenshot.h).
@@ -868,7 +868,7 @@ if(WIN32 AND DEPTHXR_BUILD_LAYER)
         set_tests_properties(depthxr_crop_fill_tests depthxr_crop_fill_d3d11_tests PROPERTIES TIMEOUT 60)
         # The voice HUD: against stand-ins with no argument, with real copies on a Direct3D device with d3d11 or d3d12.
         add_executable(depthxr_voice_hud_tests tests/voice_hud_tests.cpp)
-        target_link_libraries(depthxr_voice_hud_tests PRIVATE depthxr_osd dxgi)
+        target_link_libraries(depthxr_voice_hud_tests PRIVATE depthxr_osd dxgi ws2_32)
         target_compile_definitions(depthxr_voice_hud_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX XR_USE_GRAPHICS_API_D3D11 XR_USE_GRAPHICS_API_D3D12)
         add_test(NAME depthxr_voice_hud_tests COMMAND depthxr_voice_hud_tests)
         add_test(NAME depthxr_voice_hud_d3d11_tests COMMAND depthxr_voice_hud_tests d3d11)

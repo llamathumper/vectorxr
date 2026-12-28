@@ -140,6 +140,24 @@ void TestOsdConfig() {
            "Unknown OSD preset keys were not reported by their path: "+preset.error);
 }
 
+void TestVoiceHudConfig() {
+    const auto parse=[](const std::string& core) {
+        return depthxr::ParseConfig(R"({"version":3,"core":{"enabled":true,"logLevel":"info")"+core+R"(},"applications":[],"modules":{"depthxr":{"enabled":false,"defaults":{"stereoBoost":1,"convergence":0},"bindings":{"toggleEnabled":{"type":"none"}},"profiles":[]},"pivotxr":{"enabled":false,"defaults":{},"profiles":[]}}})");
+    };
+    const auto older=parse("");
+    Expect(older.ok && !older.document.core.voice_hud.enabled && older.document.core.voice_hud.srs_port==4350,
+           "A config without voice names did not load with them off: "+older.error);
+    const auto set=parse(R"(,"voiceHud":{"enabled":true,"horizontalDegrees":12,"verticalDegrees":-3,"sizeDegrees":30,
+      "distanceMeters":2,"opacity":40,"holdSeconds":1.5,"showSelf":true,"sample":true,"srsPort":4351})");
+    const auto& voice=set.document.core.voice_hud;
+    Expect(set.ok && set.warnings.empty() && voice.enabled && voice.horizontal_degrees==12 && voice.vertical_degrees==-3 &&
+           voice.size_degrees==30 && voice.distance_meters==2 && voice.opacity==40 && voice.hold_seconds==1.5 &&
+           voice.show_self && voice.sample && voice.srs_port==4351,"Voice name settings were dropped: "+set.error);
+    for (const std::string& fields:{R"("horizontalDegrees":51)",R"("verticalDegrees":-41)",R"("sizeDegrees":5)",
+      R"("distanceMeters":0)",R"("opacity":101)",R"("opacity":1.5)",R"("holdSeconds":-1)",R"("srsPort":0)",R"("enabled":1)"})
+        Expect(!parse(",\"voiceHud\":{"+fields+"}").ok,"Invalid voice name setting accepted: "+fields);
+}
+
 void TestTurboExperimentalConfig() {
     const auto parse = [](const std::string& turbo) {
         return depthxr::ParseConfig(R"({"version":3,"core":{"enabled":true,"logLevel":"info","logRetentionFiles":7},
@@ -9486,6 +9504,7 @@ int main() {
     TestPerDirectionDeadzoneTransitionParsing();
     TestInvertedPositionAssistRangeRejected();
     TestOsdConfig();
+    TestVoiceHudConfig();
     TestTurboExperimentalConfig();
     TestUnknownKeysAreIgnoredWithWarnings();
     TestLegacySingularViewControlBindings();

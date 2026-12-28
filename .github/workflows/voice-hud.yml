@@ -47,12 +47,23 @@ jobs:
       - name: Test the voice HUD and the OSD
         shell: pwsh
         run: |
-          ctest --test-dir build -C Release -R "voice_hud|depthxr_osd_tests|crop_fill" --no-tests=error --output-on-failure
+          ctest --test-dir build -C Release -R "voice_hud|depthxr_osd_tests|depthxr_layer_tests|crop_fill" --no-tests=error --output-on-failure
           if ($LASTEXITCODE -ne 0) { throw "Tests failed." }
 
       - name: Install app dependencies
         working-directory: app
         run: npm ci
+
+      - name: Test the app
+        working-directory: app
+        shell: pwsh
+        run: |
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "App tests failed." }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "The app build failed." }
+          cargo test --release --manifest-path src-tauri/Cargo.toml voice_hud
+          if ($LASTEXITCODE -ne 0) { throw "Rust tests failed." }
 
       - name: Build the installer
         working-directory: app

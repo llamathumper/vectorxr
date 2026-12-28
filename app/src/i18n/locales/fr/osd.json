@@ -236,5 +236,16 @@
       "confidenceView": "VUE DE CONFIANCE",
       "tintView": "VUE TEINTÉE"
     }
+  },
+  "voice": {
+    "heading": "Noms des intervenants",
+    "intro": "Affiche dans le casque qui parle sur SRS (IL-2 SimpleRadio), avec le canal. Fonctionne que l’OSD soit activé ou non.",
+    "toggleOn": "Noms activés",
+    "toggleOff": "Noms désactivés",
+    "hold": "Conserver un nom pendant",
+    "showSelf": "M’afficher quand j’émets",
+    "sample": "Noms d’exemple, pour placer la liste",
+    "sampleNotice": "Les noms d’exemple sont activés et masquent les vrais. Désactivez-les et enregistrez une fois la liste en place.",
+    "requirement": "Nécessite SRS Community Edition 1.0.6.0-beta.2 ou plus récent sur ce PC. Les changements s’appliquent après l’enregistrement, même en cours de jeu."
   }
 }

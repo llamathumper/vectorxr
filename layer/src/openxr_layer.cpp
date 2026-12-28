@@ -16411,7 +16411,7 @@ void OpenXrLayer::ResetPerformanceCropLocked(const std::string& fov_crop_layer, 
 }
 
 void OpenXrLayer::UpdateCropFillLocked() {
-    voice_hud_.SetEnabled(resolved_settings_.core.enabled);
+    voice_hud_.SetSettings(resolved_settings_.core.enabled, resolved_settings_.core.voice_hud);
     // The fill follows the settings while the game runs; the edges it is
     // drawn against are the ones the game was given (latched). It is shown
     // only while the crop really narrows the game's views: then the area

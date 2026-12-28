@@ -13,6 +13,7 @@
 #include "depthxr/logger.h"
 
 namespace depthxr {
+static_assert(VoicePicture::kWidth == VoiceHudShared::kWidth && VoicePicture::kHeight == VoiceHudShared::kHeight);
 namespace {
 
 // VoiceHUD writes its beat about 20 times a second.
@@ -67,14 +68,28 @@ void VoiceHudRenderer::Initialize(XrSession session, std::unique_ptr<OsdGraphics
     if (!graphics_ && logger_) {
         logger_->Info("Voice HUD is not available: " + unsupported);
     }
-    // VoiceHUD's own OpenXR layer draws the same picture: showing it twice
+    // VoiceHUD's own OpenXR layer draws the app's picture: showing it twice
     // helps nobody.
-    if (graphics_ && GetModuleHandleW(L"VoiceHUDLayer.dll")) {
-        failed_ = true;
-        if (logger_) {
-            logger_->Info("Voice HUD: VoiceHUD's own OpenXR layer is loaded and draws the names.");
-        }
+    app_layer_ = GetModuleHandleW(L"VoiceHUDLayer.dll") != nullptr;
+    if (app_layer_ && logger_) {
+        logger_->Info("Voice HUD: VoiceHUD's own OpenXR layer is loaded and draws that app's names.");
     }
+    ApplyLocked();
+}
+
+void VoiceHudRenderer::SetSettings(bool enabled, const VoiceHudSettings& settings) {
+    std::scoped_lock lock(mutex_);
+    enabled_.store(enabled, std::memory_order_relaxed);
+    settings_ = settings;
+    ApplyLocked();
+}
+
+// SRS is asked only in a session that can show the names.
+void VoiceHudRenderer::ApplyLocked() {
+    if (session_ == XR_NULL_HANDLE) return;
+    VoiceHudSettings wanted = settings_;
+    wanted.enabled = wanted.enabled && graphics_ && enabled_.load(std::memory_order_relaxed);
+    srs_.Update(wanted, logger_);
 }
 
 void VoiceHudRenderer::Shutdown() {
@@ -82,7 +97,30 @@ void VoiceHudRenderer::Shutdown() {
     ShutdownLocked();
 }
 
+// VoiceHUD's shared picture while that app runs. Looked for once a second.
+VoiceHudShared* VoiceHudRenderer::FindApp(std::uint64_t now) {
+    VoiceHudShared* shared = shared_.load();
+    if (!shared && now >= next_open_.load(std::memory_order_relaxed)) {
+        next_open_.store(now + 1000, std::memory_order_relaxed);
+        std::scoped_lock lock(mutex_);
+        if (!(shared = shared_.load())) {
+            if (const HANDLE mapping = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, mapping_name_.c_str())) {
+                shared = static_cast<VoiceHudShared*>(
+                    MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(VoiceHudShared)));
+                CloseHandle(mapping);
+                if (shared && shared->magic != VoiceHudShared::kMagic) {
+                    UnmapViewOfFile(shared);
+                    shared = nullptr;
+                }
+                shared_.store(shared);
+            }
+        }
+    }
+    return shared && now <= shared->app_beat + kStaleMilliseconds ? shared : nullptr;
+}
+
 void VoiceHudRenderer::ShutdownLocked() {
+    srs_.Stop();
     // The copy in flight ends before its target goes.
     if (graphics_) graphics_->Reset();
     if (swapchain_ != XR_NULL_HANDLE && api_.destroy) api_.destroy(swapchain_);
@@ -94,9 +132,9 @@ void VoiceHudRenderer::ShutdownLocked() {
     graphics_.reset();
     context_lock_->Set(nullptr);
     acquired_.reset();
-    waited_ = failed_ = reported_ = picture_pending_ = anchored_ = false;
+    waited_ = failed_ = reported_ = picture_pending_ = anchored_ = app_layer_ = false;
     refusals_ = sit_out_ = 0;
-    has_image_.store(false);
+    shown_id_.store(0);
 }
 
 void VoiceHudRenderer::ReportLocked(const std::string& text) {
@@ -167,18 +205,16 @@ bool VoiceHudRenderer::CreateResourcesLocked() {
     return true;
 }
 
-// The picture as it is now, in the swapchain's channel order. False while
-// VoiceHUD is writing it: the next frame tries again.
-bool VoiceHudRenderer::CopyPictureLocked() {
-    VoiceHudShared* shared = shared_.load();
-    const long before = Sequence(shared);
+// The picture in the swapchain's channel order. False while VoiceHUD is
+// writing it: the next frame tries again.
+bool VoiceHudRenderer::CopyPictureLocked(const Source& source) {
+    const long before = source.shared ? Sequence(source.shared) : 0;
     if (before & 1) return false;
-    const std::uint32_t id = shared->image_id;
     constexpr std::size_t count = static_cast<std::size_t>(VoiceHudShared::kWidth) * VoiceHudShared::kHeight;
     picture_.resize(count);
-    std::memcpy(picture_.data(), shared->pixels, count * 4);
+    std::memcpy(picture_.data(), source.pixels, count * 4);
     MemoryBarrier();
-    if (Sequence(shared) != before) {
+    if (source.shared && Sequence(source.shared) != before) {
         picture_pending_ = false; // half old, half new
         return false;
     }
@@ -187,7 +223,7 @@ bool VoiceHudRenderer::CopyPictureLocked() {
             pixel = (pixel & 0xff00ff00u) | ((pixel & 0xffu) << 16) | ((pixel >> 16) & 0xffu);
         }
     }
-    picture_id_ = id;
+    picture_id_ = source.id;
     picture_pending_ = true;
     return true;
 }
@@ -221,7 +257,6 @@ void VoiceHudRenderer::UploadLocked() {
     if (XR_FAILED(result)) return FailLocked("xrReleaseSwapchainImage", result);
     picture_pending_ = false;
     shown_id_.store(picture_id_);
-    has_image_.store(true);
 }
 
 // Pins the picture to where the head is now, keeping only its heading so the
@@ -247,41 +282,51 @@ const XrCompositionLayerBaseHeader* VoiceHudRenderer::Layer(const XrFrameEndInfo
                                                            std::uint32_t other_layers) {
     if (!enabled_.load(std::memory_order_relaxed)) return nullptr;
     const std::uint64_t now = GetTickCount64();
-    VoiceHudShared* shared = shared_.load();
-    if (!shared) {
-        // VoiceHUD is not running: look for it once a second.
-        if (now < next_open_.load(std::memory_order_relaxed)) return nullptr;
-        next_open_.store(now + 1000, std::memory_order_relaxed);
-        std::scoped_lock lock(mutex_);
-        if (!(shared = shared_.load())) {
-            const HANDLE mapping = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, mapping_name_.c_str());
-            if (!mapping) return nullptr;
-            shared = static_cast<VoiceHudShared*>(
-                MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(VoiceHudShared)));
-            CloseHandle(mapping);
-            if (shared && shared->magic != VoiceHudShared::kMagic) {
-                UnmapViewOfFile(shared);
-                shared = nullptr;
-            }
-            if (!shared) return nullptr;
-            shared_.store(shared);
-        }
+    VoiceHudShared* const shared = FindApp(now);
+    std::shared_ptr<const VoicePicture> names; // keeps the pixels through this call
+    Source source;
+    source.shared = shared;
+    if (shared) {
+        if (shared->visible) source.pixels = shared->pixels;
+        source.id = std::uint64_t{1} << 32 | shared->image_id;
+        source.pose = {{shared->orientation[0], shared->orientation[1], shared->orientation[2], shared->orientation[3]},
+                       {shared->position[0], shared->position[1], shared->position[2]}};
+        source.size = {shared->size[0], shared->size[1]};
+    } else if ((names = srs_.Picture())) {
+        source.pixels = names->pixels.data();
+        source.id = std::uint64_t{2} << 32 | names->id;
+    } else {
+        return nullptr;
     }
-    if (now > shared->app_beat + kStaleMilliseconds) return nullptr;
 
     // Direct3D 11 copies on the game's immediate context: its lock comes
     // before mutex_, and only for a frame with something to copy.
-    const bool changed = !has_image_.load() || shown_id_.load() != shared->image_id;
+    const bool changed = shown_id_.load() != source.id;
     GameContextHold context_hold;
-    if (changed && shared->visible && should_render && context_lock_->Active()) context_hold = context_lock_->Hold();
+    if (changed && source.pixels && should_render && context_lock_->Active()) context_hold = context_lock_->Hold();
     std::scoped_lock lock(mutex_);
     if (!graphics_ || session_ == XR_NULL_HANDLE || failed_) return nullptr;
-    shared->layer_beat = now;
-    if (!reported_) {
-        reported_ = true;
-        ReportLocked(std::string("HUD active (VectorXR, ") + graphics_->Name() + ")");
+    if (shared) {
+        if (app_layer_) return nullptr;
+        shared->layer_beat = now;
+        if (!reported_) {
+            reported_ = true;
+            ReportLocked(std::string("HUD active (VectorXR, ") + graphics_->Name() + ")");
+        }
+    } else {
+        // Facing the eyes, that many degrees off the middle of the view.
+        constexpr double radians = 3.14159265358979323846 / 180.0;
+        const double x = settings_.horizontal_degrees * radians, y = settings_.vertical_degrees * radians;
+        const double distance = settings_.distance_meters;
+        source.pose.position = {static_cast<float>(distance * std::sin(x) * std::cos(y)), static_cast<float>(distance * std::sin(y)),
+                                static_cast<float>(-distance * std::cos(x) * std::cos(y))};
+        const XrQuaternionf yaw{0, static_cast<float>(std::sin(-x / 2)), 0, static_cast<float>(std::cos(x / 2))};
+        const XrQuaternionf pitch{static_cast<float>(std::sin(y / 2)), 0, 0, static_cast<float>(std::cos(y / 2))};
+        source.pose.orientation = Multiply(yaw, pitch);
+        source.size.width = static_cast<float>(2 * distance * std::tan(settings_.size_degrees * radians / 2));
+        source.size.height = source.size.width * VoiceHudShared::kHeight / VoiceHudShared::kWidth;
     }
-    if (!shared->visible || !should_render || info.layerCount == 0) return nullptr;
+    if (!source.pixels || !should_render || info.layerCount == 0) return nullptr;
     if (sit_out_ > 0) {
         --sit_out_;
         return nullptr;
@@ -290,14 +335,14 @@ const XrCompositionLayerBaseHeader* VoiceHudRenderer::Layer(const XrFrameEndInfo
     if (swapchain_ == XR_NULL_HANDLE && !CreateResourcesLocked()) return nullptr;
     if (changed) {
         // While an upload is held up, the newest picture replaces the waiting one.
-        if (!picture_pending_ || picture_id_ != shared->image_id) CopyPictureLocked();
+        if (!picture_pending_ || picture_id_ != source.id) CopyPictureLocked(source);
         if (picture_pending_) UploadLocked();
     }
-    if (failed_ || !has_image_.load()) return nullptr;
+    // Never another source's picture at this one's place.
+    if (failed_ || shown_id_.load() >> 32 != source.id >> 32) return nullptr;
 
-    XrPosef pose{{shared->orientation[0], shared->orientation[1], shared->orientation[2], shared->orientation[3]},
-                 {shared->position[0], shared->position[1], shared->position[2]}};
-    const bool world = shared->world_fixed != 0;
+    XrPosef pose = source.pose;
+    const bool world = shared && shared->world_fixed != 0;
     if (world) {
         if (!AnchorLocked(info.displayTime)) return nullptr;
         const XrVector3f offset = Rotate(anchor_.orientation, pose.position);
@@ -311,7 +356,7 @@ const XrCompositionLayerBaseHeader* VoiceHudRenderer::Layer(const XrFrameEndInfo
     quad_.subImage.swapchain = swapchain_;
     quad_.subImage.imageRect = {{0, 0}, {VoiceHudShared::kWidth, VoiceHudShared::kHeight}};
     quad_.pose = pose;
-    quad_.size = {shared->size[0], shared->size[1]};
+    quad_.size = source.size;
     return reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad_);
 }
 

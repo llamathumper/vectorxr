@@ -236,5 +236,16 @@
       "confidenceView": "VISTA DE CONFIANZA",
       "tintView": "VISTA DE TINTE"
     }
+  },
+  "voice": {
+    "heading": "Nombres de voz",
+    "intro": "Muestra en el visor quién habla por SRS (IL-2 SimpleRadio), con el canal. Funciona con el OSD activado o desactivado.",
+    "toggleOn": "Nombres de voz activados",
+    "toggleOff": "Nombres de voz desactivados",
+    "hold": "Mantener un nombre durante",
+    "showSelf": "Mostrarme cuando transmito",
+    "sample": "Nombres de ejemplo para colocar la lista",
+    "sampleNotice": "Los nombres de ejemplo están activados y ocultan los reales. Desactívalos y guarda cuando la lista esté en su sitio.",
+    "requirement": "Requiere SRS Community Edition 1.0.6.0-beta.2 o posterior en este PC. Los cambios se aplican al guardar, también con el juego en marcha."
   }
 }

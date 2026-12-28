@@ -236,5 +236,16 @@
       "confidenceView": "KONFIDENZANSICHT",
       "tintView": "TÖNUNGSANSICHT"
     }
+  },
+  "voice": {
+    "heading": "Sprechernamen",
+    "intro": "Zeigt im Headset, wer über SRS (IL-2 SimpleRadio) spricht, mit Kanal. Funktioniert unabhängig davon, ob das On-Screen-Display an ist.",
+    "toggleOn": "Sprechernamen an",
+    "toggleOff": "Sprechernamen aus",
+    "hold": "Name bleibt sichtbar für",
+    "showSelf": "Mich anzeigen, wenn ich sende",
+    "sample": "Beispielnamen, um die Liste zu platzieren",
+    "sampleNotice": "Beispielnamen sind an und verdecken die echten. Schalte sie aus und speichere, sobald die Liste richtig sitzt.",
+    "requirement": "Benötigt SRS Community Edition 1.0.6.0-beta.2 oder neuer auf diesem PC. Änderungen gelten nach dem Speichern, auch im laufenden Spiel."
   }
 }

@@ -236,5 +236,16 @@
       "confidenceView": "信頼度表示",
       "tintView": "色付け表示"
     }
+  },
+  "voice": {
+    "heading": "話者名",
+    "intro": "SRS（IL-2 SimpleRadio）で話している人の名前とチャンネルをヘッドセットに表示します。OSD のオン・オフに関係なく動作します。",
+    "toggleOn": "話者名 オン",
+    "toggleOff": "話者名 オフ",
+    "hold": "名前を残す時間",
+    "showSelf": "自分の送信中も表示する",
+    "sample": "サンプル名を表示（位置合わせ用）",
+    "sampleNotice": "サンプル名がオンのため、実際の名前は表示されません。位置が決まったらオフにして保存してください。",
+    "requirement": "この PC で SRS Community Edition 1.0.6.0-beta.2 以降が動作している必要があります。変更は保存後に適用され、実行中のゲームにも反映されます。"
   }
 }

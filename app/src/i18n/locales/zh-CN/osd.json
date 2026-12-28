@@ -236,5 +236,16 @@
       "confidenceView": "置信度视图",
       "tintView": "着色视图"
     }
+  },
+  "voice": {
+    "heading": "语音名称",
+    "intro": "在头显中显示谁正在 SRS（IL-2 SimpleRadio）上讲话及其频道。无论 OSD 是否开启都可使用。",
+    "toggleOn": "语音名称已开启",
+    "toggleOff": "语音名称已关闭",
+    "hold": "名称保留时间",
+    "showSelf": "我发射时也显示自己",
+    "sample": "显示示例名称以便摆放列表",
+    "sampleNotice": "示例名称已开启，会遮住真实名称。列表摆放好后请关闭并保存。",
+    "requirement": "需要在此电脑上运行 SRS Community Edition 1.0.6.0-beta.2 或更高版本。更改在保存后生效，对运行中的游戏也有效。"
   }
 }

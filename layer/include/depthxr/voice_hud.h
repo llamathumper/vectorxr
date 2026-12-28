@@ -12,6 +12,7 @@
 
 #include "depthxr/osd_graphics.h"
 #include "depthxr/osd_renderer.h"
+#include "depthxr/srs_voice.h"
 
 namespace depthxr {
 
@@ -41,10 +42,12 @@ struct VoiceHudShared {
     std::uint8_t pixels[kWidth * kHeight * 4]; // RGBA, sRGB, premultiplied
 };
 
-// Shows VoiceHUD's picture as a quad layer of the layer's own, beside the OSD
-// and with its upload paths (Direct3D 11, Direct3D 12, Vulkan). Nothing is
-// drawn, and next to nothing is spent, while VoiceHUD is not running or nobody
-// speaks. The picture is copied only when it changes.
+// Shows who is speaking as a quad layer of the layer's own, beside the OSD and
+// with its upload paths (Direct3D 11, Direct3D 12, Vulkan). The names come from
+// SRS (srs_voice.h, core.voiceHud), or, while the VoiceHUD app runs, from its
+// picture, which also has Discord and TeamSpeak. Nothing is drawn, and next to
+// nothing is spent, while nobody speaks. A picture is copied only when it
+// changes.
 class VoiceHudRenderer {
   public:
     explicit VoiceHudRenderer(std::wstring mapping_name = VoiceHudShared::kMappingName);
@@ -55,8 +58,8 @@ class VoiceHudRenderer {
     void Initialize(XrSession session, std::unique_ptr<OsdGraphics> graphics, std::string unsupported,
                     std::uint32_t max_layers, OsdDispatch api, Logger* logger, std::string application);
     void Shutdown();
-    // The runtime master switch ("VectorXR Enabled").
-    void SetEnabled(bool enabled) { enabled_.store(enabled, std::memory_order_relaxed); }
+    // `enabled` is the runtime master switch ("VectorXR Enabled"). Applies at once.
+    void SetSettings(bool enabled, const VoiceHudSettings& settings);
     // The quad for a frame about to go to the runtime, or none. `other_layers`
     // is what else the layer adds. Called where the OSD's Append is; the quad
     // stays valid until the next call or Shutdown. Direct3D 11 takes the
@@ -69,10 +72,20 @@ class VoiceHudRenderer {
     void SubmissionResult(XrResult result);
 
   private:
+    // What to show in a frame, whichever side drew it.
+    struct Source {
+        const std::uint8_t* pixels{nullptr};
+        std::uint64_t id{0}; // never 0, and never the same for two pictures
+        XrPosef pose{{0, 0, 0, 1}, {0, 0, 0}};
+        XrExtent2Df size{0, 0};
+        VoiceHudShared* shared{nullptr}; // VoiceHUD's, or none for the layer's own
+    };
+    VoiceHudShared* FindApp(std::uint64_t now);
     void ShutdownLocked();
+    void ApplyLocked();
     void FailLocked(const std::string& what, XrResult result);
     bool CreateResourcesLocked();
-    bool CopyPictureLocked();
+    bool CopyPictureLocked(const Source& source);
     void UploadLocked();
     bool AnchorLocked(XrTime display_time);
     void ReportLocked(const std::string& text);
@@ -83,8 +96,9 @@ class VoiceHudRenderer {
     // Read before mutex_ is taken, so it lives until destruction once mapped.
     std::atomic<VoiceHudShared*> shared_{nullptr};
     std::atomic<std::uint64_t> next_open_{0};
-    std::atomic<std::uint32_t> shown_id_{0};
-    std::atomic<bool> has_image_{false};
+    // The picture on screen, 0 for none yet.
+    std::atomic<std::uint64_t> shown_id_{0};
+    SrsVoice srs_;
 
     mutable std::mutex mutex_;
     XrSession session_{XR_NULL_HANDLE};
@@ -95,12 +109,13 @@ class VoiceHudRenderer {
     std::uint32_t max_layers_{0};
     Logger* logger_{nullptr};
     std::string application_;
-    bool rgba_{false}, failed_{false}, reported_{false};
+    bool rgba_{false}, failed_{false}, reported_{false}, app_layer_{false};
     std::optional<std::uint32_t> acquired_;
     bool waited_{false};
     std::vector<std::uint32_t> picture_;
     bool picture_pending_{false};
-    std::uint32_t picture_id_{0};
+    std::uint64_t picture_id_{0};
+    VoiceHudSettings settings_;
     bool anchored_{false};
     std::uint32_t anchor_pin_{0};
     XrPosef anchor_{{0, 0, 0, 1}, {0, 0, 0}};

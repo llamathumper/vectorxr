@@ -141,8 +141,27 @@ struct ScreenshotSettings {
     std::string folder;
 };
 
+// The names of who is speaking on SRS (srs_voice.h, voice_hud.h): global.
+struct VoiceHudSettings {
+    bool enabled{false};
+    double horizontal_degrees{-20.0};
+    double vertical_degrees{14.0};
+    // The width of the whole list, as an angle.
+    double size_degrees{20.0};
+    double distance_meters{1.5};
+    int opacity{75};
+    // How long a name stays after its last word.
+    double hold_seconds{0.7};
+    bool show_self{false};
+    // Made-up names, to place the list by.
+    bool sample{false};
+    // SRS's LocalStatusApiPort.
+    int srs_port{4350};
+};
+
 struct CoreSettings {
     OsdSettings osd;
+    VoiceHudSettings voice_hud;
     ScreenshotSettings screenshot;
     bool enabled{true};
     LogLevel log_level{LogLevel::Info};

@@ -1384,6 +1384,27 @@ Pausing collection queues the complete captured data with its live status cleare
 if an earlier periodic save is still running. Resuming retains the same capture and
 excludes the paused interval. File writes run in the background.
 
+### Voice names
+
+**Voice names** at the bottom of the On-Screen Display page shows who is speaking on SRS
+(IL-2 SimpleRadio) in the headset, with the channel. It is off by default and works whether or not
+the OSD itself is on. Only the names appear, and nothing is drawn while nobody speaks.
+
+It needs SRS Community Edition 1.0.6.0-beta.2 or newer running on the same PC, because VectorXR
+reads the names from the SRS client's local status page. If you changed `LocalStatusApiPort` in SRS's
+`global.cfg`, set the same number as `core.voiceHud.srsPort` in VectorXR's config file.
+
+1. Turn on **Voice names** and **Sample names, to place the list**, then **Save**.
+2. Start the game and adjust position, size and background until the list sits well. Changes apply
+   after each Save.
+3. Turn the sample names off and save again.
+
+**Keep a name for** sets how long a name stays after the last word. **Show me when I transmit** adds
+your own name while you hold push-to-talk.
+
+If names do not appear while the sample names do, check that SRS is connected and new enough. The
+layer log has lines starting with `Voice names:` that say whether SRS answered.
+
 ## Capture & Mirror
 
 Open **Capture & Mirror** in the sidebar to select **Screenshots** or **Stabilized Mirror**.

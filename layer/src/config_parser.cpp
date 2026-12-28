@@ -878,6 +878,37 @@ bool ParseOsdSettings(const JsonValue::Object& object, OsdSettings& out, std::st
            ParseToggleBindings(object, "cycleBindings", "cycleBinding", out.cycle_bindings, error);
 }
 
+bool ParseVoiceHudSettings(const JsonValue::Object& object, VoiceHudSettings& out, std::string& error) {
+    NoteUnknownKeys(object, {"enabled", "horizontalDegrees", "verticalDegrees", "sizeDegrees", "distanceMeters", "opacity",
+        "holdSeconds", "showSelf", "sample", "srsPort"});
+    for (const auto& [key, target] : {std::pair{"enabled", &out.enabled}, {"showSelf", &out.show_self}, {"sample", &out.sample}}) {
+        std::optional<bool> value;
+        if (!ReadOptionalBool(object, key, value, error)) return false;
+        if (value) *target = *value;
+    }
+    const auto number = [&](const char* key, double& target, double low, double high) {
+        std::optional<double> value;
+        if (!ReadOptionalNumber(object, key, value, error)) return false;
+        if (value) {
+            if (!std::isfinite(*value) || *value < low || *value > high) {
+                error = std::string("core.voiceHud.") + key + " is out of range"; return false;
+            }
+            target = *value;
+        }
+        return true;
+    };
+    double opacity = out.opacity, port = out.srs_port;
+    if (!number("horizontalDegrees", out.horizontal_degrees, -50, 50) || !number("verticalDegrees", out.vertical_degrees, -40, 40) ||
+        !number("sizeDegrees", out.size_degrees, 6, 50) || !number("distanceMeters", out.distance_meters, 0.5, 4) ||
+        !number("holdSeconds", out.hold_seconds, 0, 5) || !number("opacity", opacity, 0, 100) || !number("srsPort", port, 1, 65535)) return false;
+    if (std::floor(opacity) != opacity || std::floor(port) != port) {
+        error = "core.voiceHud.opacity and srsPort must be integers"; return false;
+    }
+    out.opacity = static_cast<int>(opacity);
+    out.srs_port = static_cast<int>(port);
+    return true;
+}
+
 bool ParseCoreSettings(const JsonValue::Object& object, CoreSettings& out, std::string& error) {
     static const std::unordered_set<std::string> allowed = {
         "enabled",
@@ -885,6 +916,7 @@ bool ParseCoreSettings(const JsonValue::Object& object, CoreSettings& out, std::
         "logRetentionFiles",
         "trackSeenApps",
         "osd",
+        "voiceHud",
         "sound",
         "screenshot",
     };
@@ -919,6 +951,10 @@ bool ParseCoreSettings(const JsonValue::Object& object, CoreSettings& out, std::
     if (const auto it = object.find("osd"); it != object.end()) {
         const auto* osd = RequireObject(it->second, "core.osd", error);
         if (!osd || !ParseOsdSettings(*osd, out.osd, error)) return false;
+    }
+    if (const auto it = object.find("voiceHud"); it != object.end()) {
+        const auto* voice_hud = RequireObject(it->second, "core.voiceHud", error);
+        if (!voice_hud || !ParseVoiceHudSettings(*voice_hud, out.voice_hud, error)) return false;
     }
     if (const auto sound_it = object.find("sound"); sound_it != object.end()) {
         const JsonValue::Object* sound_object = RequireObject(sound_it->second, "core.sound", error);

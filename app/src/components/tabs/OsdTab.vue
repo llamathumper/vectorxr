@@ -6,6 +6,7 @@ import { osdDiagnostics } from '../../lib/osdDiagnostics'
 import { osdCompactLayout } from '../../lib/osdCompactLayout'
 import OsdColorPicker from '../OsdColorPicker.vue'
 import OsdPreview from '../OsdPreview.vue'
+import VoiceHudFields from '../VoiceHudFields.vue'
 import ModuleBindingPanel from '../ModuleBindingPanel.vue'
 import ModuleBindingPage from '../ModuleBindingPage.vue'
 import BindingConflictWarnings from '../BindingConflictWarnings.vue'
@@ -343,6 +344,8 @@ function preset(name: 'balanced' | 'minimal' | 'performance') {
       </div>
 
     </article>
+
+    <VoiceHudFields :settings="config.core.voiceHud" />
   </div>
 </template>
 
