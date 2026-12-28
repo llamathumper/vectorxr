@@ -62,8 +62,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "App tests failed." }
           npm run build
           if ($LASTEXITCODE -ne 0) { throw "The app build failed." }
-          cargo test --release --manifest-path src-tauri/Cargo.toml voice_hud
-          if ($LASTEXITCODE -ne 0) { throw "Rust tests failed." }
 
       - name: Build the installer
         working-directory: app
@@ -78,3 +76,11 @@ jobs:
           name: installer-with-voice-hud
           path: app/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+      # Last, so that a problem in the test program does not cost the installer.
+      - name: Test the app's saved settings
+        working-directory: app
+        shell: pwsh
+        run: |
+          cargo test --release --manifest-path src-tauri/Cargo.toml voice_hud
+          if ($LASTEXITCODE -ne 0) { throw "Rust tests failed." }

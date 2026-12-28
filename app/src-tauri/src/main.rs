@@ -4296,7 +4296,7 @@ mod tests {
         let core: super::CoreConfig = serde_json::from_str("{}").unwrap();
         assert!(!core.voice_hud.enabled);
         assert_eq!(core.voice_hud.srs_port, 4350);
-        let input = json!({
+        let input = serde_json::json!({
             "enabled": true, "horizontalDegrees": 12.0, "verticalDegrees": -3.0, "sizeDegrees": 30.0,
             "distanceMeters": 2.0, "opacity": 40, "holdSeconds": 1.5, "showSelf": true, "sample": true, "srsPort": 4351
         });
