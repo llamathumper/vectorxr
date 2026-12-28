@@ -2900,6 +2900,7 @@ void OpenXrLayer::TeardownChildSessionResourcesLocked(std::unique_lock<std::mute
                                                       std::string_view reason) {
     osd_.Shutdown();
     crop_fill_.Shutdown();
+    voice_hud_.Shutdown();
     DestroyEyeGazeResources();
     DestroyVarjoNativeFoveationResources(/*defer_destroy=*/true);
     DestroyInternalReferenceSpaces();
@@ -3587,6 +3588,13 @@ XrResult OpenXrLayer::CreateSession(XrInstance instance,
             return next_locate_views_(locate_session, &clamped, view_state, capacity, count, views);
         },
         &logger_);
+    voice_hud_.Initialize(*session,
+        framegen_queue_.Active() ? framegen_queue_.RuntimeChain() : (create_info ? create_info->next : nullptr),
+        osd_limits ? osd_system.graphicsProperties.maxLayerCount : 0,
+        {next_enumerate_swapchain_formats_, next_create_swapchain_, next_enumerate_swapchain_images_,
+         next_acquire_swapchain_image_, next_wait_swapchain_image_, next_release_swapchain_image_,
+         next_destroy_swapchain_, next_create_reference_space_, next_destroy_space_, next_locate_space_}, &logger_,
+        current_exe_name_);
     graphics_api_=osd_.GraphicsApi();
     if (d3d11_bridge_.Active()) graphics_api_ = "D3D11-on-D3D12";
     if (vulkan_bridge_.Active()) graphics_api_ = "Vulkan-on-D3D12";
@@ -7634,21 +7642,28 @@ XrResult OpenXrLayer::SubmitRuntimeFrame(XrSession session, const XrFrameEndInfo
         fill = crop_fill_.Layer(*info, osd_should_render_.load(std::memory_order_relaxed), overlay ? 1 : 0,
                                 &fill_after);
     }
+    // Who is speaking (VoiceHUD): over the game, under the OSD.
+    const XrCompositionLayerBaseHeader* voice = nullptr;
+    if (info) {
+        voice = voice_hud_.Layer(*info, osd_should_render_.load(std::memory_order_relaxed),
+                                 (overlay ? 1u : 0u) + (fill ? 1u : 0u));
+    }
     const XrFrameEndInfo* const without_fill_base = info;
     const auto with_layers = [&](bool with_fill, XrFrameEndInfo& out,
                                  std::vector<const XrCompositionLayerBaseHeader*>& list) {
         out = *without_fill_base;
         list.clear();
-        list.reserve(without_fill_base->layerCount + 2);
+        list.reserve(without_fill_base->layerCount + 3);
         for (std::uint32_t i = 0; without_fill_base->layers && i < without_fill_base->layerCount; ++i) {
             list.push_back(without_fill_base->layers[i]);
             if (with_fill && i == fill_after) list.push_back(fill);
         }
+        if (voice) list.push_back(voice);
         if (overlay) list.push_back(overlay);
         out.layerCount = static_cast<std::uint32_t>(list.size());
         out.layers = list.data();
     };
-    if (overlay || fill) {
+    if (overlay || fill || voice) {
         with_layers(fill != nullptr, with_osd, layers);
         info = &with_osd;
     }
@@ -7712,6 +7727,7 @@ XrResult OpenXrLayer::SubmitRuntimeFrame(XrSession session, const XrFrameEndInfo
         } else if (crop_fill_wanted_.load(std::memory_order_relaxed)) {
             crop_fill_.SubmittedWithout(result);
         }
+        if (voice && XR_FAILED(result)) voice_hud_.SubmissionResult(result);
         if (overlay && XR_FAILED(result)) {
             // Never retry xrEndFrame for the OSD: let the renderer
             // distinguish a frame-order/timestamp rejection from an actual
@@ -16131,6 +16147,7 @@ void OpenXrLayer::ResetSessionState() {
     runtime_end_raises_.store(0);
     osd_.Shutdown();
     crop_fill_.Shutdown();
+    voice_hud_.Shutdown();
     osd_monitoring_.store(false);
     osd_should_render_.store(true);
     osd_last_input_poll_.reset();
@@ -16394,6 +16411,7 @@ void OpenXrLayer::ResetPerformanceCropLocked(const std::string& fov_crop_layer, 
 }
 
 void OpenXrLayer::UpdateCropFillLocked() {
+    voice_hud_.SetEnabled(resolved_settings_.core.enabled);
     // The fill follows the settings while the game runs; the edges it is
     // drawn against are the ones the game was given (latched). It is shown
     // only while the crop really narrows the game's views: then the area

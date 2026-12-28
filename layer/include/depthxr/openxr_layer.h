@@ -44,6 +44,7 @@
 #include "depthxr/submitted_image.h"
 #include "depthxr/osd_renderer.h"
 #include "depthxr/crop_fill_renderer.h"
+#include "depthxr/voice_hud.h"
 #include "depthxr/performance_crop.h"
 #include "depthxr/osd_strings.h"
 #include "depthxr/performance_monitor.h"
@@ -1211,6 +1212,8 @@ class OpenXrLayer {
     // while the crop narrows the game's views and the fill is on for the game.
     CropFillRenderer crop_fill_;
     std::atomic<bool> crop_fill_wanted_{false};
+    // Who is speaking, from the VoiceHUD app (voice_hud.h).
+    VoiceHudRenderer voice_hud_;
     std::atomic<bool> osd_vulkan_{false}, turbo_metrics_active_{false};
     std::mutex osd_vulkan_queue_mutex_;
     std::atomic<bool> osd_monitoring_{false};
